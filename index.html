@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Streaming Agent UI</title>
+    <!-- Use Tailwind CSS via CDN for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Include Chart.js for data visualization -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Include Marked.js for Markdown rendering -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #fff;
+            color: #171717;
+        }
+        .prose {
+            color: inherit;
+        }
+        .prose pre {
+            background-color: #f3f4f6;
+            color: #171717;
+        }
+        .product-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 1rem;
+        }
+        .product-card {
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            transition: transform 0.2s;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+        }
+        .product-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+        }
+        .product-card img {
+            width: 100%;
+            height: 150px;
+            object-fit: contain;
+            border-radius: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+        .chart-container {
+            position: relative;
+            height: 40vh;
+            width: 100%;
+            padding: 1rem;
+            background-color: #fff;
+            border-radius: 0.5rem;
+            border: 1px solid #e5e7eb;
+        }
+        /* New layout styles */
+        #main-container {
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #chat-container {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            transition: width 0.3s ease-in-out;
+            padding: 2.5rem;
+        }
+        #product-grid-panel {
+            width: 0;
+            overflow: hidden;
+            transition: width 0.3s ease-in-out;
+            background-color: #f9fafb;
+            border-left: 1px solid #e5e7eb;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+        }
+        #product-grid-panel.visible {
+            width: 40%;
+            padding: 2.5rem;
+        }
+        @media (max-width: 768px) {
+            #main-container {
+                flex-direction: column;
+            }
+            #product-grid-panel.visible {
+                width: 100%;
+                height: 50%;
+                border-left: none;
+                border-top: 1px solid #e5e7eb;
+            }
+            #chat-container {
+                height: 50%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="main-container">
+        <!-- Left Panel: Chat Window -->
+        <div id="chat-container">
+            <div id="chat-history-container" class="flex-1 overflow-y-auto w-full max-w-4xl mx-auto space-y-6">
+                <!-- Chat output will be dynamically rendered here -->
+            </div>
+            
+            <!-- Error message display section -->
+            <div id="error-message" class="text-center text-red-600 bg-red-100 border border-red-400 rounded-lg p-3 mt-4 hidden w-full max-w-4xl mx-auto">
+                <!-- Error messages will be displayed here -->
+            </div>
+            
+            <!-- Raw Output Section for Debugging -->
+            <div class="mt-4 pt-4 border-t border-gray-300 w-full max-w-4xl mx-auto">
+                <button id="toggle-raw-output" class="text-xs text-gray-500 hover:text-gray-700 focus:outline-none">
+                    Toggle Raw Output
+                </button>
+                <pre id="raw-output-container" class="hidden mt-2 p-4 bg-gray-100 rounded-lg text-xs overflow-x-auto whitespace-pre-wrap"></pre>
+            </div>
+            
+            <div class="mt-8 pt-6 border-t border-gray-300 w-full max-w-4xl mx-auto">
+                <form id="chat-form" class="flex space-x-4">
+                    <input
+                        id="user-input"
+                        type="text"
+                        class="flex-1 p-3 bg-gray-100 text-gray-900 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                        placeholder="Ask the agent to 'show products', 'create a chart', or for math questions..."
+                        autocomplete="off"
+                    />
+                    <button
+                        id="send-button"
+                        type="submit"
+                        class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-6 rounded-lg transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed"
+                    >
+                        Send
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Right Panel: Product Grid -->
+        <div id="product-grid-panel">
+            <div class="flex items-center justify-between pb-4 mb-4 border-b border-gray-300">
+                <h2 class="text-lg font-bold text-gray-900">Products</h2>
+                <button id="close-grid-button" class="text-gray-500 hover:text-gray-700">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+            <div id="product-grid-content" class="flex-1 overflow-y-auto">
+                <!-- Product grid will be rendered here -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Inline SVG icons
+        const GridIcon = () => `
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-grid">
+                <rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>
+                <path d="M3 9h18"/>
+                <path d="M3 15h18"/>
+                <path d="M9 3v18"/>
+                <path d="M15 3v18"/>
+            </svg>
+        `;
+
+        // State management for the application
+        let chatHistory = [];
+        let isLoading = false;
+        let sessionId = null;
+        let chartInstance = null; // To store the Chart.js instance
+
+        // Get DOM elements
+        const chatForm = document.getElementById('chat-form');
+        const chatInput = document.getElementById('user-input');
+        const sendButton = document.getElementById('send-button');
+        const chatHistoryContainer = document.getElementById('chat-history-container');
+        const errorMessageDiv = document.getElementById('error-message');
+        const toggleRawOutputButton = document.getElementById('toggle-raw-output');
+        const rawOutputContainer = document.getElementById('raw-output-container');
+        const productGridPanel = document.getElementById('product-grid-panel');
+        const productGridContent = document.getElementById('product-grid-content');
+        const closeGridButton = document.getElementById('close-grid-button');
+        const mainContainer = document.getElementById('main-container');
+
+        // Markdown renderer using marked.js
+        const MarkdownRenderer = (content) => {
+            if (window.marked) {
+                return marked.parse(content || '');
+            }
+            return (content || '').replace(/\n/g, '<br />');
+        };
+
+        // Renders a single user message bubble
+        const renderUserMessage = (message) => {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'flex justify-end';
+            messageDiv.innerHTML = `
+                <div class="bg-emerald-600 text-white rounded-lg p-3 max-w-md">
+                    <p>${message}</p>
+                </div>
+            `;
+            chatHistoryContainer.appendChild(messageDiv);
+        };
+
+
+
+        // Renders a single step in the generation process with expand/collapse for tool output and Show Grid beside tool name
+        const renderProcessStep = (step, index, totalSteps, isFinalAnswerPresent) => {
+            const isLastStep = index === totalSteps - 1 && !isFinalAnswerPresent;
+
+            const stepWrapper = document.createElement('div');
+            stepWrapper.className = 'flex gap-2';
+
+            const bulletAndLine = document.createElement('div');
+            bulletAndLine.className = 'flex flex-col items-center shrink-0';
+            const bulletClass = isLastStep ? 'animate-pulse bg-emerald-400' : 'bg-gray-500';
+            const line = index < totalSteps - 1 || isFinalAnswerPresent ? '<div class="w-[1px] grow border-l border-gray-300"></div>' : '';
+            bulletAndLine.innerHTML = `
+                <span class="inline-block w-3 h-3 transition-colors rounded-full ${bulletClass}"></span>
+                ${line}
+            `;
+
+            const stepContent = document.createElement('div');
+            stepContent.className = 'space-y-2.5';
+
+            // Tool name row with Show Grid if output is array or object
+            let toolRowHtml = `<span class="font-semibold">${step.tool_name}</span>`;
+            let parsedResult = null;
+            if (step.result && step.result !== '...') {
+                try {
+                    parsedResult = typeof step.result === 'string' ? JSON.parse(step.result) : step.result;
+                } catch (e) {
+                    parsedResult = null;
+                }
+            }
+            // Show Grid button if result is array or object (not string)
+            if (parsedResult && (Array.isArray(parsedResult) || (typeof parsedResult === 'object' && parsedResult !== null))) {
+                toolRowHtml += ` <button type="button" class="ml-2 px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-xs font-semibold hover:bg-emerald-200 focus:outline-none" onclick='window.__showStepGrid && window.__showStepGrid(${JSON.stringify(parsedResult)})'>Show Grid</button>`;
+            }
+            let stepHtml = `<div class="flex items-center gap-2">${toolRowHtml}</div>`;
+            if (step.params && Object.keys(step.params).length > 0) {
+                stepHtml += `<p class="text-xs text-gray-500">Params: <code>${JSON.stringify(step.params)}</code></p>`;
+            }
+            // Expand/collapse for tool output
+            if (step.result && step.result !== '...') {
+                const outputId = `tool-output-${index}-${Math.random().toString(36).slice(2, 8)}`;
+                stepHtml += `
+                    <button type="button" class="text-xs text-emerald-700 underline focus:outline-none" onclick="
+                        var el = document.getElementById('${outputId}');
+                        if (el.style.display === 'none') { el.style.display = 'block'; this.textContent = 'Hide Output'; }
+                        else { el.style.display = 'none'; this.textContent = 'Show Output'; }
+                    ">Show Output</button>
+                    <div id="${outputId}" style="display:none;" class="mt-1 p-2 bg-gray-50 border border-gray-200 rounded text-xs prose prose-pre:whitespace-pre-wrap">${MarkdownRenderer(String(step.result))}</div>
+                `;
+            }
+            stepContent.innerHTML = stepHtml;
+
+            stepWrapper.appendChild(bulletAndLine);
+            stepWrapper.appendChild(stepContent);
+            return stepWrapper;
+        };
+        
+        // Generic grid rendering with column filters and export CSV
+        const createGenericGrid = (rows) => {
+            if (!Array.isArray(rows) || rows.length === 0) {
+                const emptyDiv = document.createElement('div');
+                emptyDiv.className = 'text-center text-gray-500 py-8';
+                emptyDiv.textContent = 'No data to display.';
+                return emptyDiv;
+            }
+            const columns = Object.keys(rows[0]);
+            let filterValues = {};
+            // Try to persist filters per grid instance
+            if (!createGenericGrid._filterValues) createGenericGrid._filterValues = {};
+            filterValues = createGenericGrid._filterValues;
+
+            // Filtering logic
+            const filterRows = () => {
+                return rows.filter(row => {
+                    return columns.every(col => {
+                        const filter = (filterValues[col] || '').toLowerCase();
+                        if (!filter) return true;
+                        const value = row[col];
+                        if (typeof value === 'boolean') {
+                            return (filter === 'true' && value) || (filter === 'false' && !value);
+                        } else if (typeof value === 'number') {
+                            return value.toString().toLowerCase().includes(filter);
+                        } else if (typeof value === 'string') {
+                            return value.toLowerCase().includes(filter);
+                        } else {
+                            return String(value).toLowerCase().includes(filter);
+                        }
+                    });
+                });
+            };
+
+            // CSV export helper
+            function exportToCSV() {
+                const filtered = filterRows();
+                if (!filtered.length) return;
+                const csvRows = [];
+                csvRows.push(columns.map(col => '"' + col.replace(/"/g, '""') + '"').join(','));
+                filtered.forEach(row => {
+                    csvRows.push(columns.map(col => {
+                        let val = row[col];
+                        if (typeof val === 'boolean') return val ? 'TRUE' : 'FALSE';
+                        if (val === null || val === undefined) return '';
+                        return '"' + String(val).replace(/"/g, '""') + '"';
+                    }).join(','));
+                });
+                const csvContent = csvRows.join('\r\n');
+                const blob = new Blob([csvContent], { type: 'text/csv' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'data_grid_export.csv';
+                document.body.appendChild(a);
+                a.click();
+                setTimeout(() => {
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                }, 100);
+            }
+
+            // Container for button + table
+            const container = document.createElement('div');
+            container.className = 'space-y-2';
+
+            // Export CSV button
+            const exportBtn = document.createElement('button');
+            exportBtn.type = 'button';
+            exportBtn.className = 'mb-2 px-4 py-2 bg-emerald-600 text-white rounded-lg shadow hover:bg-emerald-700 transition-colors focus:outline-none text-xs font-semibold';
+            exportBtn.textContent = 'Export CSV';
+            exportBtn.onclick = exportToCSV;
+            container.appendChild(exportBtn);
+
+            const table = document.createElement('table');
+            table.className = 'min-w-full divide-y divide-gray-200 bg-white rounded-lg overflow-hidden';
+            const thead = document.createElement('thead');
+            // Header row
+            const headerRow = document.createElement('tr');
+            columns.forEach(col => {
+                const th = document.createElement('th');
+                th.className = 'px-4 py-2 text-xs font-semibold text-gray-700 bg-gray-50 uppercase';
+                th.textContent = col;
+                headerRow.appendChild(th);
+            });
+            thead.appendChild(headerRow);
+            // Filter row
+            const filterRow = document.createElement('tr');
+            columns.forEach((col, colIdx) => {
+                const th = document.createElement('th');
+                th.className = 'px-4 py-1 bg-gray-50';
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.className = 'w-full px-2 py-1 text-xs border border-gray-300 rounded focus:outline-none focus:ring-emerald-400';
+                input.placeholder = 'Filter...';
+                input.value = filterValues[col] || '';
+                input.addEventListener('input', (e) => {
+                    filterValues[col] = e.target.value;
+                    // Save cursor position
+                    const cursorPos = e.target.selectionStart;
+                    // Re-render grid in place, then restore focus and cursor
+                    const parent = container.parentElement;
+                    if (parent) {
+                        const newGrid = createGenericGrid(rows);
+                        parent.replaceChild(newGrid, container);
+                        // Restore focus and cursor position for this input
+                        const newInput = newGrid.querySelectorAll('thead input')[colIdx];
+                        if (newInput) {
+                            newInput.focus();
+                            // Set cursor at previous position (or end if shorter)
+                            const pos = Math.min(cursorPos, newInput.value.length);
+                            newInput.setSelectionRange(pos, pos);
+                        }
+                    }
+                });
+                th.appendChild(input);
+                filterRow.appendChild(th);
+            });
+            thead.appendChild(filterRow);
+            table.appendChild(thead);
+            // Body
+            const tbody = document.createElement('tbody');
+            filterRows().forEach(row => {
+                const tr = document.createElement('tr');
+                columns.forEach(col => {
+                    const td = document.createElement('td');
+                    td.className = 'px-4 py-2 text-sm';
+                    const value = row[col];
+                    if (typeof value === 'boolean') {
+                        td.textContent = value ? '✔️' : '❌';
+                    } else if (typeof value === 'string' && value.match(/^https?:\/\/.+\.(png|jpg|jpeg|gif)$/i)) {
+                        const img = document.createElement('img');
+                        img.src = value;
+                        img.alt = col;
+                        img.className = 'w-10 h-10 object-cover rounded';
+                        td.appendChild(img);
+                    } else {
+                        td.textContent = value;
+                    }
+                    tr.appendChild(td);
+                });
+                tbody.appendChild(tr);
+            });
+            table.appendChild(tbody);
+            container.appendChild(table);
+            return container;
+        };
+
+        // Function to toggle the generic grid panel (fix: ensure dataset property exists)
+        const toggleGenericGridPanel = (rows) => {
+            const panel = document.getElementById('product-grid-panel');
+            const content = document.getElementById('product-grid-content');
+            // Defensive: initialize dataset.rows if undefined
+            if (!panel.dataset.rows) panel.dataset.rows = '';
+            const newRowsString = JSON.stringify(rows);
+            if (panel.classList.contains('visible') && newRowsString === panel.dataset.rows) {
+                panel.classList.remove('visible');
+                content.innerHTML = '';
+                panel.dataset.rows = '';
+            } else {
+                content.innerHTML = '';
+                content.appendChild(createGenericGrid(rows));
+                panel.classList.add('visible');
+                panel.dataset.rows = newRowsString;
+            }
+        };
+        // Expose for process step Show Grid
+        window.__showStepGrid = toggleGenericGridPanel;
+
+        // Renders a chart using Chart.js
+        const renderChart = (chartData) => {
+            const container = document.createElement('div');
+            container.className = 'chart-container mt-5 max-w-xl mx-auto';
+            const canvas = document.createElement('canvas');
+            container.appendChild(canvas);
+
+            // Destroy existing chart instance to prevent conflicts
+            if (chartInstance) {
+                chartInstance.destroy();
+            }
+
+            const ctx = canvas.getContext('2d');
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: chartData,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Number of Products'
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Category'
+                            }
+                        }
+                    }
+                }
+            });
+            return container;
+        };
+
+        // Renders a single chat output item (bot message and steps are scrollable independently)
+        const renderAgentOutput = (output) => {
+            if (!output || (!output.result.answer && !output.result.products && !output.result.chartData && output.steps.length === 0)) {
+                return;
+            }
+
+            const outputDiv = document.createElement('div');
+            outputDiv.className = 'flex justify-start';
+
+            // Outer wrapper for independent scrolling
+            const contentWrapper = document.createElement('div');
+            contentWrapper.className = 'bg-gray-100 text-gray-900 rounded-lg p-3 max-w-2xl flex flex-col gap-3';
+
+            // Steps scrollable
+            if (output.steps && output.steps.length > 0) {
+                const stepsContainer = document.createElement('div');
+                stepsContainer.className = 'flex flex-col gap-2 p-3 border border-gray-300 rounded max-h-64 overflow-y-auto';
+
+                const isFinalAnswerPresent = !!output.result.answer;
+
+                output.steps.forEach((step, index) => {
+                    stepsContainer.appendChild(renderProcessStep(step, index, output.steps.length, isFinalAnswerPresent));
+                });
+
+                if (isFinalAnswerPresent) {
+                    const finalStepWrapper = document.createElement('div');
+                    finalStepWrapper.className = 'flex gap-2';
+                    finalStepWrapper.innerHTML = `
+                        <div class="flex flex-col items-center shrink-0">
+                            <span class="inline-block w-3 h-3 transition-colors rounded-full bg-gray-500"></span>
+                        </div>
+                        <p><strong>Writing answer</strong></p>
+                    `;
+                    stepsContainer.appendChild(finalStepWrapper);
+                }
+
+                contentWrapper.appendChild(stepsContainer);
+            }
+
+            // Bot message scrollable
+            if (output.result.answer) {
+                const answerText = document.createElement('div');
+                answerText.className = 'prose text-sm min-w-full prose-pre:whitespace-pre-wrap max-h-64 overflow-y-auto p-2 bg-white rounded border border-gray-200';
+                answerText.innerHTML = MarkdownRenderer(output.result.answer);
+                contentWrapper.appendChild(answerText);
+            }
+
+            if (output.result.products) {
+                const showGridButton = document.createElement('button');
+                showGridButton.className = 'flex items-center gap-2 mt-4 px-4 py-2 bg-emerald-600 text-white rounded-lg shadow-md hover:bg-emerald-700 transition-colors focus:outline-none';
+                showGridButton.innerHTML = `${GridIcon()} <span>Show Data Grid</span>`;
+                showGridButton.onclick = () => toggleGenericGridPanel(output.result.products);
+                contentWrapper.appendChild(showGridButton);
+            }
+
+            if (output.result.chartData) {
+                contentWrapper.appendChild(renderChart(output.result.chartData));
+            }
+
+            outputDiv.appendChild(contentWrapper);
+            chatHistoryContainer.appendChild(outputDiv);
+        };
+
+        // Renders the "Agent is thinking..." bubble
+        const renderStreamingIndicator = () => {
+            const indicatorDiv = document.createElement('div');
+            indicatorDiv.id = 'streaming-indicator';
+            indicatorDiv.className = 'flex justify-start';
+            indicatorDiv.innerHTML = `
+                <div class="bg-gray-100 text-gray-500 rounded-lg p-3 max-w-md flex items-center space-x-2">
+                    <span class="w-3 h-3 bg-emerald-400 rounded-full animate-pulse"></span>
+                    <span>Agent is thinking...</span>
+                </div>
+            `;
+            chatHistoryContainer.appendChild(indicatorDiv);
+        };
+
+        // Main rendering function
+        const renderApp = () => {
+            chatHistoryContainer.innerHTML = '';
+            chatHistory.forEach(turn => {
+                if (turn.question) {
+                    renderUserMessage(turn.question);
+                }
+                if (turn.response) {
+                    renderAgentOutput(turn.response);
+                }
+            });
+            
+            if (isLoading) {
+                renderStreamingIndicator();
+            }
+
+            chatHistoryContainer.scrollTop = chatHistoryContainer.scrollHeight;
+        };
+
+        // Handle form submission
+        const handleChat = async (e) => {
+            e.preventDefault();
+            const userInput = chatInput.value.trim();
+            if (!userInput || isLoading) return;
+
+            isLoading = true;
+            chatInput.value = '';
+            chatInput.disabled = true;
+            sendButton.disabled = true;
+            errorMessageDiv.style.display = 'none';
+            rawOutputContainer.textContent = ''; // Clear raw output for new session
+
+            const newTurn = {
+                question: userInput,
+                response: {
+                    steps: [],
+                    result: { answer: '', products: null, chartData: null }
+                }
+            };
+            const currentTurnIndex = chatHistory.length;
+            chatHistory.push(newTurn);
+            renderApp();
+
+            const payload = {
+                message: userInput,
+                session_id: sessionId
+            };
+
+            try {
+                const response = await fetch('http://localhost:8000/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`Server returned status: ${response.status}`);
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+
+                while (true) {
+                    const { done, value = new Uint8Array() } = await reader.read();
+                    if (done) {
+                        if (buffer) {
+                            processChunk(buffer);
+                        }
+                        break;
+                    }
+                    
+                    const chunk = decoder.decode(value, { stream: true });
+                    buffer += chunk;
+                    
+                    let lines = buffer.split('\n\n');
+                    buffer = lines.pop();
+
+                    for (const line of lines) {
+                        processChunk(line);
+                    }
+                }
+            } catch (e) {
+                console.error("Error during streaming:", e);
+                errorMessageDiv.textContent = `Error: Could not connect to the FastAPI server at \`http://localhost:8000\`. Please ensure the server is running. Detailed error: ${e.message}`;
+                errorMessageDiv.style.display = 'block';
+            } finally {
+                isLoading = false;
+                chatInput.disabled = false;
+                sendButton.disabled = false;
+                renderApp();
+            }
+
+            function processChunk(line) {
+                rawOutputContainer.textContent += line + '\n\n';
+                if (!line.startsWith('data:')) return;
+                
+                try {
+                    const data = JSON.parse(line.substring(5));
+                    console.log('Received data:', data);
+
+                    const currentResponse = chatHistory[currentTurnIndex].response;
+                    if (!currentResponse) return;
+
+                    if (data.type === 'llm_chunk') {
+                        currentResponse.result.answer += data.content;
+                    } else if (data.type === 'tool_start') {
+                        const toolName = data.tool_name || 'Unknown Tool';
+                        const toolInput = JSON.parse(data.content.split('with parameters: ')[1].slice(0, -3)) || {};
+                        currentResponse.steps.push({
+                            tool_name: toolName,
+                            params: toolInput,
+                            result: '...',
+                        });
+                    } else if (data.type === 'tool_end') {
+                        const toolName = data.tool_name;
+                        const toolOutput = data.output;
+                        
+                        // NEW LOGIC: Robustly check for products in the tool output
+                        // Generic handling for tool_end output: try to parse as JSON, array, or string
+                        let parsedOutput = toolOutput;
+                        try {
+                            // Try to parse as JSON if it's a string
+                            if (typeof toolOutput === 'string') {
+                                parsedOutput = JSON.parse(toolOutput);
+                            }
+                        } catch (e) {
+                            // If parsing fails, keep as string
+                            parsedOutput = toolOutput;
+                        }
+
+                        // If the parsed output has products or chartData, assign them
+                        if (parsedOutput && typeof parsedOutput === 'object') {
+                            if (parsedOutput.products) {
+                                currentResponse.result.products = parsedOutput.products;
+                            }
+                            if (parsedOutput.chartData) {
+                                currentResponse.result.chartData = parsedOutput.chartData;
+                            }
+                        }
+
+                        // If it's an array, maybe it's a list of products
+                        if (Array.isArray(parsedOutput)) {
+                            currentResponse.result.products = parsedOutput;
+                        }
+
+                        const lastStep = currentResponse.steps.find(step => step.tool_name === toolName && step.result === '...');
+                        if (lastStep) {
+                            lastStep.result = toolOutput;
+                        }
+
+                    } else if (data.type === 'end') {
+                        console.log('Received end event with last_result:', data.last_result);
+                        if (data.last_result) {
+                            // Fallback for products, just in case
+                            if (data.last_result.products && !currentResponse.result.products) {
+                                currentResponse.result.products = data.last_result.products;
+                            }
+                            if (data.last_result.chartData) {
+                                currentResponse.result.chartData = data.last_result.chartData;
+                            }
+                            currentResponse.result.answer = data.last_result.answer || "";
+                        }
+                    }
+                    renderApp();
+                } catch (e) {
+                    console.error("Failed to parse JSON:", e);
+                }
+            }
+        };
+
+        // Initialization on page load
+        document.addEventListener('DOMContentLoaded', () => {
+            sessionId = crypto.randomUUID();
+            chatForm.addEventListener('submit', handleChat);
+            toggleRawOutputButton.addEventListener('click', () => {
+                rawOutputContainer.classList.toggle('hidden');
+            });
+            closeGridButton.addEventListener('click', () => {
+                productGridPanel.classList.remove('visible');
+                productGridContent.innerHTML = '';
+                productGridPanel.dataset.rows = '';
+            });
+            renderApp();
+        });
+    </script>
+</body>
+</html>
